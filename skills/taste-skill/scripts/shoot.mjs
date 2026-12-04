@@ -96,14 +96,14 @@ if (!/^https?:\/\//i.test(url)) {
   const top = [process.cwd(), path.join(path.dirname(fileURLToPath(import.meta.url)), '..')].map((d) => path.resolve(d)).find((d) => file.startsWith(d + path.sep));
   let root = path.dirname(file); for (let i = 0; i < ups && top && root.startsWith(top + path.sep); i++) root = path.dirname(root);
   if (rootArg) { root = path.resolve(rootArg); const rel = path.relative(root, file); if (rel.split(path.sep)[0] === '..' || path.isAbsolute(rel)) { console.error(`shoot: the page is not inside --root ${root}: ${file}`); process.exit(2); } }
-  const realRoot = fs.realpathSync(root);
+  const realOk = [root, path.join(path.dirname(fileURLToPath(import.meta.url)), '..')].map((d) => fs.realpathSync(d));
   server = http.createServer((req, res) => {
     try {
       let f = path.resolve(path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
       if (f !== root && !f.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
       if (fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
-      // a link inside the site must not lead out of it
-      const real = fs.realpathSync(f); if (real !== realRoot && !real.startsWith(realRoot + path.sep)) { res.writeHead(403); return res.end(); }
+      // a link inside the site leads into the site or the kit (a linked assets folder), nowhere else
+      const real = fs.realpathSync(f); if (!realOk.some((d) => real === d || real.startsWith(d + path.sep))) { res.writeHead(403); return res.end(); }
       res.writeHead(200, { 'content-type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'content-length': fs.statSync(f).size, 'cache-control': 'no-store' });
       fs.createReadStream(f).pipe(res);
     } catch { res.writeHead(404); res.end('not found'); }

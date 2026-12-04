@@ -4580,14 +4580,14 @@ else {
   let root = dirname(file); for (let i = 0; i < ups && top && root.startsWith(top + sep); i++) root = dirname(root);
   if (ROOT) { root = resolve(ROOT); const rel = relative(root, file); if (rel.split(sep)[0] === '..' || isAbsolute(rel)) { console.error(`The page is not inside --root ${root}: ${file}`); process.exit(2); } }
   serveRoot = root;
-  const realRoot = realpathSync(root);
+  const realOk = [root, join(dirname(fileURLToPath(import.meta.url)), '..')].map((d) => realpathSync(d));
   server = createServer((req, res) => {
     try {
       let f = resolve(join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
       if (f !== root && !f.startsWith(root + sep)) { res.writeHead(403); return res.end(); }
       if (statSync(f).isDirectory()) f = join(f, 'index.html');
-      // a link inside the site must not lead out of it
-      const real = realpathSync(f); if (real !== realRoot && !real.startsWith(realRoot + sep)) { res.writeHead(403); return res.end(); }
+      // a link inside the site leads into the site or the kit (a linked assets folder), nowhere else
+      const real = realpathSync(f); if (!realOk.some((d) => real === d || real.startsWith(d + sep))) { res.writeHead(403); return res.end(); }
       res.writeHead(200, { 'content-type': MIME[extname(f).toLowerCase()] || 'application/octet-stream', 'content-length': statSync(f).size, 'cache-control': 'no-store' });
       createReadStream(f).pipe(res);
     } catch { res.writeHead(404); res.end('not found'); }

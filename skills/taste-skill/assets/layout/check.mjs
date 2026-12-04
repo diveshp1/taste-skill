@@ -65,15 +65,15 @@ if (!/^https?:\/\//i.test(target)) {
   const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.gif': 'image/gif', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf',
     '.mp4': 'video/mp4', '.webm': 'video/webm', '.glb': 'model/gltf-binary', '.txt': 'text/plain', '.ico': 'image/x-icon' };
-  const realRoot = fs.realpathSync(root);
+  const realOk = [root, path.join(here, '..', '..')].map(d => fs.realpathSync(d));
   server = http.createServer((req, res) => {
     try {
       let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       if (p.endsWith('/')) p += 'index.html';
       const f = path.join(root, p);
       if (!(f === root || f.startsWith(root + path.sep)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
-      // a link inside the site must not lead out of it
-      if (!fs.realpathSync(f).startsWith(realRoot + path.sep)) { res.writeHead(403); res.end(); return; }
+      // a link inside the site leads into the site or the kit (a linked assets folder), nowhere else
+      const real = fs.realpathSync(f); if (!realOk.some(d => real.startsWith(d + path.sep))) { res.writeHead(403); res.end(); return; }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(fs.readFileSync(f));
     } catch { res.writeHead(404); res.end('not found'); }
