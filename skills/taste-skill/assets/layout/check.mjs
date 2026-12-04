@@ -58,17 +58,22 @@ if (!/^https?:\/\//i.test(target)) {
   if (!fs.existsSync(file)) { console.error(`check: no page at ${file}`); process.exit(2); }
   // serve from high enough that the page's ../ references resolve
   const ups = Math.max(0, ...[...fs.readFileSync(file, 'utf8').matchAll(/(?:(?:src|href)\s*=\s*|\bfrom\s*|\bimport\s*\(?\s*|url\(\s*)["']?((?:\.\.\/)+)/g)].map(m => m[1].length / 3));
-  let root = path.dirname(file); for (let i = 0; i < ups; i++) root = path.dirname(root);
+  // the climb stops at the folder the check runs in (or the skill's, for its own demos); a page outside both is served from its own folder
+  const top = [process.cwd(), path.join(here, '..', '..')].map(d => path.resolve(d)).find(d => file.startsWith(d + path.sep));
+  let root = path.dirname(file); for (let i = 0; i < ups && top && root.startsWith(top + path.sep); i++) root = path.dirname(root);
   if (rootArg) { root = path.resolve(rootArg); const rel = path.relative(root, file); if (rel.split(path.sep)[0] === '..' || path.isAbsolute(rel)) { console.error(`check: the page is not inside --root ${root}: ${file}`); process.exit(2); } }
   const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.gif': 'image/gif', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf',
     '.mp4': 'video/mp4', '.webm': 'video/webm', '.glb': 'model/gltf-binary', '.txt': 'text/plain', '.ico': 'image/x-icon' };
+  const realOk = [root, path.join(here, '..', '..')].map(d => fs.realpathSync(d));
   server = http.createServer((req, res) => {
     try {
       let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       if (p.endsWith('/')) p += 'index.html';
       const f = path.join(root, p);
       if (!(f === root || f.startsWith(root + path.sep)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
+      // a link inside the site leads into the site or the kit (a linked assets folder), nowhere else
+      const real = fs.realpathSync(f); if (!realOk.some(d => real.startsWith(d + path.sep))) { res.writeHead(403); res.end(); return; }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(fs.readFileSync(f));
     } catch { res.writeHead(404); res.end('not found'); }
@@ -110,7 +115,7 @@ fs.mkdirSync(profile, { recursive: true });
 const portFile = path.join(profile, 'DevToolsActivePort');
 try { fs.rmSync(portFile); } catch { /* none */ }
 const [w0, h0] = sizes[0];
-const child = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
+const child = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-domain-reliability', '--disable-client-side-phishing-detection', '--no-pings',
   '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   `--window-size=${w0},${h0}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
 const kill = () => { if (child.exitCode != null) return; try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* gone */ } } };
