@@ -92,13 +92,18 @@ if (!/^https?:\/\//i.test(url)) {
   if (!fs.existsSync(file)) { console.error('shoot: no such file: ' + file); process.exit(1); }
   // served from high enough that the page's ../ references resolve
   const ups = Math.max(0, ...[...fs.readFileSync(file, 'utf8').matchAll(/(?:(?:src|href)\s*=\s*|\bfrom\s*|\bimport\s*\(?\s*|url\(\s*)["']?((?:\.\.\/)+)/g)].map((m) => m[1].length / 3));
-  let root = path.dirname(file); for (let i = 0; i < ups; i++) root = path.dirname(root);
+  // the climb stops at the folder the shot runs in (or the skill's, for its own demos); a page outside both is served from its own folder
+  const top = [process.cwd(), path.join(path.dirname(fileURLToPath(import.meta.url)), '..')].map((d) => path.resolve(d)).find((d) => file.startsWith(d + path.sep));
+  let root = path.dirname(file); for (let i = 0; i < ups && top && root.startsWith(top + path.sep); i++) root = path.dirname(root);
   if (rootArg) { root = path.resolve(rootArg); const rel = path.relative(root, file); if (rel.split(path.sep)[0] === '..' || path.isAbsolute(rel)) { console.error(`shoot: the page is not inside --root ${root}: ${file}`); process.exit(2); } }
+  const realRoot = fs.realpathSync(root);
   server = http.createServer((req, res) => {
     try {
       let f = path.resolve(path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
       if (f !== root && !f.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
       if (fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
+      // a link inside the site must not lead out of it
+      const real = fs.realpathSync(f); if (real !== realRoot && !real.startsWith(realRoot + path.sep)) { res.writeHead(403); return res.end(); }
       res.writeHead(200, { 'content-type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'content-length': fs.statSync(f).size, 'cache-control': 'no-store' });
       fs.createReadStream(f).pipe(res);
     } catch { res.writeHead(404); res.end('not found'); }
@@ -319,7 +324,7 @@ fs.mkdirSync(profile, { recursive: true });
 const portFile = path.join(profile, 'DevToolsActivePort');
 try { fs.rmSync(portFile); } catch { /* none */ }
 const child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run',
-  '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+  '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-domain-reliability', '--disable-client-side-phishing-detection', '--no-pings', '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   `--window-size=${W},${VH}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
 const kill = () => { if (child.exitCode != null) return; try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* gone */ } } };
 const noTiles = !!opt('no-tiles'), tilesDir = opt('tiles', null);

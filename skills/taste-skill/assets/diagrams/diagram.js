@@ -101,6 +101,23 @@ function s(tag, attrs, parent) {
 }
 
 /* ================================================================ icons */
+// an icon file is data: nothing in it may run or load. Parsed, then only drawing elements and attributes stay
+const SVG_DROP = new Set(['script', 'foreignobject', 'iframe', 'object', 'embed', 'audio', 'video', 'handler', 'listener']);
+function safeSvg(text) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (!root || root.localName !== 'svg' || doc.querySelector('parsererror')) return '';
+  for (const el of [...doc.querySelectorAll('*')]) {
+    const name = el.localName.toLowerCase();
+    const anim = /^(set|animate|animatetransform|animatemotion)$/.test(name) && /^(on|href|xlink:href)/i.test(el.getAttribute('attributeName') || '');
+    if (SVG_DROP.has(name) || anim) { el.remove(); continue; }
+    for (const a of [...el.attributes]) {
+      const n = a.name.toLowerCase(), v = a.value.replace(/\s+/g, '').toLowerCase();
+      if (n.startsWith('on') || ((n === 'href' || n.endsWith(':href') || n === 'src') && !v.startsWith('#') && !v.startsWith('data:image/')) || /javascript:|url\((?!["']?#)/.test(v)) el.removeAttribute(a.name);
+    }
+  }
+  return new XMLSerializer().serializeToString(root);
+}
 const iconCache = new Map();
 const cleanName = n => String(n).toLowerCase().replace(/[^a-z0-9._-]/g, '');
 // where an icon id loads from: the files scripts/icons.mjs wrote (the one resolver), never a CDN
@@ -212,7 +229,7 @@ function putIcon(span, spec, color, fallbackText, base, onWide) {
     }
     // the file's own <svg>, cleaned, its ids made unique on the page
     const id = 'dgi' + (++uid);
-    let t = d.svg.replace(/<\?xml[\s\S]*?\?>|<!--[\s\S]*?-->|<title>[\s\S]*?<\/title>|<script[\s\S]*?<\/script>/gi, '')
+    let t = safeSvg(d.svg).replace(/<\?xml[\s\S]*?\?>|<!--[\s\S]*?-->|<title>[\s\S]*?<\/title>|<script[\s\S]*?<\/script>/gi, '')
       .replace(/\son[a-z]+="[^"]*"/gi, '')
       .replace(/\sid="([^"]+)"/g, ` id="$1-${id}"`)
       .replace(/url\(#([^)]+)\)/g, `url(#$1-${id})`)
