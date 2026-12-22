@@ -278,7 +278,7 @@
 // not named index.html, so two pages in one folder keep their own), or to a temp folder for a URL: never into the current
 // directory.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync, statSync, createReadStream, readdirSync, unlinkSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync, statSync, createReadStream, readdirSync, unlinkSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename, extname, relative, sep, isAbsolute } from 'node:path';
@@ -4575,14 +4575,19 @@ else {
   if (!existsSync(file)) { console.error('No such file: ' + file); process.exit(2); }
   // serve from high enough that the page's ../ references resolve
   const ups = Math.max(0, ...[...readFileSync(file, 'utf8').matchAll(/(?:(?:src|href)\s*=\s*|\bfrom\s*|\bimport\s*\(?\s*|url\(\s*)["']?((?:\.\.\/)+)/g)].map((m) => m[1].length / 3));
-  let root = dirname(file); for (let i = 0; i < ups; i++) root = dirname(root);
+  // the climb stops at the folder the check runs in (or the skill's, for its own demos); a page outside both is served from its own folder
+  const top = [process.cwd(), join(dirname(fileURLToPath(import.meta.url)), '..')].map((d) => resolve(d)).find((d) => file.startsWith(d + sep));
+  let root = dirname(file); for (let i = 0; i < ups && top && root.startsWith(top + sep); i++) root = dirname(root);
   if (ROOT) { root = resolve(ROOT); const rel = relative(root, file); if (rel.split(sep)[0] === '..' || isAbsolute(rel)) { console.error(`The page is not inside --root ${root}: ${file}`); process.exit(2); } }
   serveRoot = root;
+  const realOk = [root, join(dirname(fileURLToPath(import.meta.url)), '..')].map((d) => realpathSync(d));
   server = createServer((req, res) => {
     try {
       let f = resolve(join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
       if (f !== root && !f.startsWith(root + sep)) { res.writeHead(403); return res.end(); }
       if (statSync(f).isDirectory()) f = join(f, 'index.html');
+      // a link inside the site leads into the site or the kit (a linked assets folder), nowhere else
+      const real = realpathSync(f); if (!realOk.some((d) => real === d || real.startsWith(d + sep))) { res.writeHead(403); return res.end(); }
       res.writeHead(200, { 'content-type': MIME[extname(f).toLowerCase()] || 'application/octet-stream', 'content-length': statSync(f).size, 'cache-control': 'no-store' });
       createReadStream(f).pipe(res);
     } catch { res.writeHead(404); res.end('not found'); }
@@ -4618,7 +4623,7 @@ async function launch() {
   const dir = join(PROFILE, `run-${process.pid}-${Date.now().toString(36)}`);
   mkdirSync(dir, { recursive: true });
   const proc = spawn(exe, [
-    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check',
+    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-domain-reliability', '--disable-client-side-phishing-detection', '--no-pings',
     '--mute-audio', '--hide-scrollbars', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows', '--disable-features=Translate,MediaRouter', '--force-color-profile=srgb',
     '--autoplay-policy=no-user-gesture-required', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disk-cache-size=16777216',
@@ -9737,7 +9742,7 @@ async function shaderLint(GI, base) {
     try {
       const x = new URL(u); if (x.origin !== origin) continue; // a library from a CDN is its own maker's
       let text = null;
-      if (server && serveRoot) { const f = resolve(join(serveRoot, decodeURIComponent(x.pathname))); if (f.startsWith(serveRoot) && existsSync(f) && statSync(f).size < 3e6) text = readFileSync(f, 'utf8'); }
+      if (server && serveRoot) { const f = resolve(join(serveRoot, decodeURIComponent(x.pathname))); if (f.startsWith(serveRoot + sep) && existsSync(f) && statSync(f).size < 3e6) text = readFileSync(f, 'utf8'); }
       else { const r = await fetch(u); if (r.ok) text = (await r.text()).slice(0, 3e6); }
       if (!text) continue;
       const name = x.pathname.split('/').slice(-2).join('/');

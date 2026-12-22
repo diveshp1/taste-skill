@@ -237,13 +237,15 @@ function kindOf(html) {
   const t = m['page-type'] || m.dataType;
   return /^(software|product|place|service)$/.test(t) ? t : '';
 }
+// a marker's page and root stay in the project: build.json is a file of the project, not a command
+const inside = (dir, f) => f === dir || f.startsWith(dir + path.sep);
 const fileAt = f => { try { if (fs.statSync(f).isDirectory()) f = path.join(f, 'index.html'); return fs.statSync(f).isFile() ? f : null; } catch { return null; } };
 // { url } or { file }, or null
 function findPage(proj, marker) {
   if (isUrl(positional)) return { url: positional };
   if (positional) { const f = fileAt(path.resolve(base, positional)); if (f) return { file: f }; }
   if (isUrl(marker.url)) return { url: marker.url };
-  for (const p of [marker.page, 'index.html']) { if (typeof p !== 'string' || !p) continue; const f = fileAt(path.resolve(proj, p)); if (f) return { file: f }; }
+  for (const p of [marker.page, 'index.html']) { if (typeof p !== 'string' || !p || !inside(proj, path.resolve(proj, p))) continue; const f = fileAt(path.resolve(proj, p)); if (f) return { file: f }; }
   let names = [];
   try { names = fs.readdirSync(proj).filter(n => /\.html?$/i.test(n) && !/^credits/i.test(n)); } catch { /* none */ }
   if (names.length === 1) return { file: path.join(proj, names[0]) };
@@ -727,7 +729,7 @@ if (setup) {
 
 const target = P.url || P.file;
 const relPage = P.url || slash(path.relative(projDir, P.file));
-const root = typeof marker.root === 'string' && marker.root ? path.resolve(projDir, marker.root) : null;
+const root = typeof marker.root === 'string' && marker.root && inside(projDir, path.resolve(projDir, marker.root)) ? path.resolve(projDir, marker.root) : null;
 const kind = (html && kindOf(html)) || (KINDS.test(marker.kind || '') ? marker.kind : '') || '';
 const opts = { kind, root, category: typeof marker.category === 'string' ? marker.category : '', primary: typeof marker.primary === 'string' ? marker.primary : '' };
 const walked = P.file ? walk(P.file, root || path.dirname(P.file)) : [];
@@ -789,14 +791,16 @@ if (!HOOK && !QUICK) state.manual = true;   // the gate has been run by hand: ho
 // ---------------------------------------------------------------- the verdict
 const idsOf = f => (f.ids && f.ids.length > 1 ? `${f.check} (${f.ids.slice(1).join(', ')})` : f.check);
 const line = f => `${idsOf(f)}, ${f.where.slice(0, 80)}${f.widths && f.widths.length ? ` [${f.widths.join(',')}]` : ''}, fix: ${(f.fix || f.msg).slice(0, 160)}`;
-const waivedText = () => W.waived.length ? `Waived (put these in your report): ${W.waived.map(w => `${w.check} ${w.where.slice(0, 50)} - ${w.reason}`).join('; ')}.` : '';
-const badWaivers = () => { const b = W.waivers.filter(x => x.invalid); return b.length ? `Waivers ignored: ${b.map(w => `${w.check} "${w.target}" (${w.invalid})`).join('; ')}.` : ''; };
+// a waiver's words come from a project file: one line, cut short, before they reach the agent
+const flat = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
+const waivedText = () => W.waived.length ? `Waived (put these in your report): ${W.waived.map(w => `${flat(w.check, 40)} ${w.where.slice(0, 50)} - ${flat(w.reason, 160)}`).join('; ')}.` : '';
+const badWaivers = () => { const b = W.waivers.filter(x => x.invalid); return b.length ? `Waivers ignored: ${b.map(w => `${flat(w.check, 40)} "${flat(w.target, 80)}" (${w.invalid})`).join('; ')}.` : ''; };
 const rule = `A FAIL you judge false: add {"check": "<id>", "target": "<its where, enough to name that one finding>", "reason": "<why, 12+ characters>"} to ${slash(path.relative(base, waiverFile)) || waiverFile} (one finding each, ${MAX_WAIVERS} at most, never for kit-edited or checker-gaming); it goes in your report. Never edit the kit's files or hide the page from the checker.`;
 function printAll(head) {
   print(head);
   for (const f of open) print(`  FAIL ${idsOf(f).padEnd(16)} ${f.where.slice(0, 90)}${f.widths && f.widths.length ? `  [${f.widths.join(', ')}]` : ''}\n       ${f.msg.slice(0, 220)}\n       fix: ${(f.fix || '').slice(0, 220)}`);
-  for (const w of W.waived) print(`  WAIVED ${w.check} ${w.where.slice(0, 80)}: ${w.reason}`);
-  for (const w of W.waivers.filter(x => x.invalid)) print(`  waiver ignored (${w.invalid}): ${w.check} "${w.target}"`);
+  for (const w of W.waived) print(`  WAIVED ${flat(w.check, 40)} ${w.where.slice(0, 80)}: ${flat(w.reason, 160)}`);
+  for (const w of W.waivers.filter(x => x.invalid)) print(`  waiver ignored (${w.invalid}): ${flat(w.check, 40)} "${flat(w.target, 80)}"`);
   if (found.warns.length) print(`  ${found.warns.length} WARN (not blocking), first: ${found.warns.slice(0, 5).map(x => `${x.check} ${x.where.slice(0, 40)}`).join('; ')}`);
   if (crashed) print(`  not checked: ${found.crashed.join('; ')}`);
 }
